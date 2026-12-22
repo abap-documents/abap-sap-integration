@@ -10,8 +10,9 @@
     },
     {
       "url": "https://github.com/abap-documents/abap-einvoice",
-      "folder": "/../../deps/abap-einvoice",
-      "files": "/src/**/*.*"
+      "folder": "/../../deps/abap-einvoice-702",
+      "files": "/src/**/*.*",
+      "branch": "702"
     }
   ],
   "syntax": {

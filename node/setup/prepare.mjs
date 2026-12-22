@@ -3,7 +3,9 @@ import {cpSync, existsSync, mkdirSync, rmSync} from "node:fs";
 
 import {readFileSync,readdirSync,writeFileSync} from "node:fs";
 const pins=JSON.parse(readFileSync(".github/upstream.json"));
+const versions=JSON.parse(readFileSync(".github/702.json"));
 const repos = [
+  ...Object.entries(versions).map(([name,sha])=>[name,"abap-documents/"+name.slice(0,-4),sha]),
   ...Object.entries(pins).map(([name,sha])=>[name,"abap-documents/"+name,sha]),
   ["core", "open-abap/open-abap-core", "b76f0dd483b250152f13ee047311e08a1d290a7a"],
   ["sap", "abapedia/steampunk-2305-api-intersect-702", "cf8ca6123601e503d6aa040e6f4dfe2d374904d6"]
