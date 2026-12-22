@@ -45,3 +45,11 @@ APPEND VALUE #( document = sales_order position = sales_order_item
   iso_unit = invoice_unit net_price = price_per_unit currency = transaction_currency
   vat_category = category vat_rate = tax_rate ) TO positions.
 ```
+
+## 0.2.0
+
+Add typed billing adapters for OData item projections and classic VBRP rows with amount reconciliation.
+
+Pass authorized item data to `from_api` or `from_vbrp`. Supply a header whose number is the billing document key and whose order reference is the source order. Map each unit to its invoicing code and enrich rows with the applicable tax category and rate. The adapter handles positive quantity invoices with line-level net amounts already adjusted. It rejects additional document allowances and precision loss. Check the returned error and reconcile taxes before delivery.
+
+Use the [SAP billing item model](https://help.sap.com/docs/SAP_S4HANA_ON-PREMISE/19d48293097f4a2589433856b034dfa5/39c3ffc02fd64176bad654dc0cc79482.html) for the item projection. The tax fields are application inputs. Use released APIs in your tenant. The optional [source readers](examples/) run outside the portable core. They require a configured communication arrangement or an authorized application context.
