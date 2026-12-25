@@ -1,0 +1,20 @@
+{
+  "master": "abap-util/business-api",
+  "commit": "42f6c074da43a2bff5d9ec43b68080660fa1946f",
+  "rename": [
+    [
+      "zabapdoc_if_adoc_sap_bill",
+      "zabaputil_if_bus_sd_bill"
+    ]
+  ],
+  "copies": [
+    {
+      "copy": "src/zabapdoc_if_adoc_sap_bill.intf.abap",
+      "master": "src/01/zabaputil_if_bus_sd_bill.intf.abap",
+      "trimmed": true,
+      "members": [
+        "read"
+      ]
+    }
+  ]
+}

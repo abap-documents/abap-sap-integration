@@ -1,5 +1,22 @@
 CLASS zabapdoc_cl_adoc_sap DEFINITION PUBLIC FINAL CREATE PUBLIC.
   PUBLIC SECTION.
+    TYPES: BEGIN OF ty_position,
+             document TYPE string,
+             position TYPE string,
+             material TYPE string,
+             description TYPE string,
+             quantity TYPE zabapdoc_cl_adoc_einv=>ty_quantity,
+             iso_unit TYPE string,
+             net_price TYPE zabapdoc_cl_adoc_einv=>ty_price,
+             currency TYPE string,
+             vat_category TYPE string,
+             vat_rate TYPE p LENGTH 6 DECIMALS 2,
+           END OF ty_position,
+           ty_positions TYPE STANDARD TABLE OF ty_position WITH EMPTY KEY,
+           BEGIN OF ty_result,
+             error TYPE string,
+             invoice TYPE zabapdoc_cl_adoc_einv=>ty_s_invoice,
+           END OF ty_result.
     TYPES: BEGIN OF ty_api_item,
              billingdocument TYPE string,
              billingdocumentitem TYPE string,
@@ -35,24 +52,15 @@ CLASS zabapdoc_cl_adoc_sap DEFINITION PUBLIC FINAL CREATE PUBLIC.
       items TYPE ty_api_items units TYPE ty_units RETURNING VALUE(result) TYPE ty_result.
     CLASS-METHODS from_vbrp IMPORTING header TYPE zabapdoc_cl_adoc_einv=>ty_s_invoice
       items TYPE ty_legacy_items units TYPE ty_units RETURNING VALUE(result) TYPE ty_result.
-
-    TYPES: BEGIN OF ty_position,
-             document TYPE string,
-             position TYPE string,
-             material TYPE string,
-             description TYPE string,
-             quantity TYPE zabapdoc_cl_adoc_einv=>ty_quantity,
-             iso_unit TYPE string,
-             net_price TYPE zabapdoc_cl_adoc_einv=>ty_price,
-             currency TYPE string,
+    TYPES: BEGIN OF ty_tax,
+             posnr TYPE n LENGTH 6,
              vat_category TYPE string,
              vat_rate TYPE p LENGTH 6 DECIMALS 2,
-           END OF ty_position,
-           ty_positions TYPE STANDARD TABLE OF ty_position WITH EMPTY KEY,
-           BEGIN OF ty_result,
-             error TYPE string,
-             invoice TYPE zabapdoc_cl_adoc_einv=>ty_s_invoice,
-           END OF ty_result.
+           END OF ty_tax,
+           ty_taxes TYPE SORTED TABLE OF ty_tax WITH UNIQUE KEY posnr.
+    CLASS-METHODS from_billing IMPORTING header TYPE zabapdoc_cl_adoc_einv=>ty_s_invoice
+      reader TYPE REF TO zabapdoc_if_adoc_sap_bill units TYPE ty_units taxes TYPE ty_taxes
+      RETURNING VALUE(result) TYPE ty_result.
     CLASS-METHODS map IMPORTING header TYPE zabapdoc_cl_adoc_einv=>ty_s_invoice
       positions TYPE ty_positions RETURNING VALUE(result) TYPE ty_result.
 ENDCLASS.
@@ -84,6 +92,43 @@ CLASS zabapdoc_cl_adoc_sap IMPLEMENTATION.
       billingdocumentitemtext = item-arktx billingquantity = item-fkimg billingquantityunit = item-vrkme
       netamount = item-netwr transactioncurrency = item-waerk vat_category = item-vat_category vat_rate = item-vat_rate ) ).
     result = from_api( header = header items = api units = units ).
+  ENDMETHOD.
+
+  METHOD from_billing.
+    DATA items TYPE ty_legacy_items.
+    IF reader IS NOT BOUND OR header-number IS INITIAL.
+      result-error = `Supply a billing reader and a billing number`.
+      RETURN.
+    ENDIF.
+    reader->read( EXPORTING iv_vbeln = header-number
+      IMPORTING es_vbrk = DATA(document) et_vbrp = DATA(rows) ev_is_error = DATA(failed) et_bapiret = DATA(messages) ).
+    IF failed = abap_true.
+      result-error = |Billing document { header-number } could not be read|.
+      LOOP AT messages INTO DATA(message) WHERE type = 'E' OR type = 'A' OR type = 'X'.
+        result-error = |{ result-error }: { message-message }|.
+        EXIT.
+      ENDLOOP.
+      RETURN.
+    ENDIF.
+    DATA(expected) = CONV string( header-number ).
+    DATA(found) = CONV string( document-vbeln ).
+    SHIFT expected LEFT DELETING LEADING `0`.
+    SHIFT found LEFT DELETING LEADING `0`.
+    IF found <> expected OR rows IS INITIAL OR document-fksto IS NOT INITIAL.
+      result-error = |Billing document { header-number } is missing, cancelled or has no items|.
+      RETURN.
+    ENDIF.
+    LOOP AT rows INTO DATA(row).
+      READ TABLE taxes INTO DATA(tax) WITH TABLE KEY posnr = row-posnr.
+      IF sy-subrc <> 0.
+        result-error = |No tax data for billing item { row-posnr }|.
+        RETURN.
+      ENDIF.
+      INSERT VALUE #( vbeln = header-number posnr = row-posnr matnr = row-matnr arktx = row-arktx
+        fkimg = row-fkimg vrkme = row-vrkme netwr = row-netwr waerk = document-waerk
+        vat_category = tax-vat_category vat_rate = tax-vat_rate ) INTO TABLE items.
+    ENDLOOP.
+    result = from_vbrp( header = header items = items units = units ).
   ENDMETHOD.
 
   METHOD from_api.

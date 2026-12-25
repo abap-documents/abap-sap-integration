@@ -1,5 +1,9 @@
 # Changes
 
+## 0.3.0
+
+Add `from_billing`: read a billing document through `zabapdoc_if_adoc_sap_bill`, a trimmed copy of the billing contract of business-api, and map it with `from_vbrp`. The classic example passes the call on to business-api instead of selecting from VBRK and VBRP. Declare the result types before the methods that return them.
+
 ## 0.2.1
 
 Pin the billing adapter tests to abap-einvoice 0.6.0 and its matching 702 downport. No API changes.

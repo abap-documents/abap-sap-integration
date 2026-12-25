@@ -41,3 +41,99 @@ CLASS ltcl_billing IMPLEMENTATION.
     cl_abap_unit_assert=>assert_not_initial( r-error ).
   ENDMETHOD.
 ENDCLASS.
+
+CLASS ltcl_reader DEFINITION FINAL FOR TESTING.
+  PUBLIC SECTION.
+    INTERFACES zabapdoc_if_adoc_sap_bill.
+    DATA document TYPE zabapdoc_if_adoc_sap_bill=>ty_s_vbrk.
+    DATA items TYPE zabapdoc_if_adoc_sap_bill=>ty_t_vbrp.
+    DATA failure TYPE string.
+    DATA asked TYPE string.
+ENDCLASS.
+CLASS ltcl_reader IMPLEMENTATION.
+  METHOD zabapdoc_if_adoc_sap_bill~read.
+    CLEAR: es_vbrk, et_vbrp, ev_is_error, et_bapiret.
+    asked = iv_vbeln.
+    IF failure IS NOT INITIAL.
+      ev_is_error = abap_true.
+      INSERT VALUE #( type = 'E' message = failure ) INTO TABLE et_bapiret.
+      RETURN.
+    ENDIF.
+    es_vbrk = document.
+    et_vbrp = items.
+  ENDMETHOD.
+ENDCLASS.
+
+CLASS ltcl_contract DEFINITION FINAL FOR TESTING DURATION SHORT RISK LEVEL HARMLESS.
+  PRIVATE SECTION.
+    DATA header TYPE zabapdoc_cl_adoc_einv=>ty_s_invoice.
+    DATA reader TYPE REF TO ltcl_reader.
+    DATA units TYPE zabapdoc_cl_adoc_sap=>ty_units.
+    DATA taxes TYPE zabapdoc_cl_adoc_sap=>ty_taxes.
+    METHODS setup.
+    METHODS reads_and_maps FOR TESTING.
+    METHODS passes_the_reader_error FOR TESTING.
+    METHODS rejects_cancelled_and_foreign FOR TESTING.
+    METHODS needs_tax_data_per_item FOR TESTING.
+    METHODS needs_a_reader FOR TESTING.
+ENDCLASS.
+CLASS ltcl_contract IMPLEMENTATION.
+  METHOD setup.
+    header = zabapdoc_cl_adoc_einv_demo=>invoice( ).
+    CLEAR header-t_allowance_charge.
+    header-number = `90000001`.
+    reader = NEW #( ).
+    reader->document = VALUE #( vbeln = `0090000001` waerk = header-currency ).
+    reader->items = VALUE #(
+      ( vbeln = `0090000001` posnr = `000010` matnr = `PUMP` arktx = `Pump` fkimg = 2 vrkme = `ST` netwr = 30 )
+      ( vbeln = `0090000001` posnr = `000020` matnr = `SEAL` arktx = `Seal` fkimg = 4 vrkme = `ST` netwr = 20 ) ).
+    units = VALUE #( ( source = `ST` code = `C62` ) ).
+    taxes = VALUE #( ( posnr = `000010` vat_category = `S` vat_rate = 19 )
+                     ( posnr = `000020` vat_category = `S` vat_rate = 19 ) ).
+  ENDMETHOD.
+
+  METHOD reads_and_maps.
+    DATA(r) = zabapdoc_cl_adoc_sap=>from_billing( header = header reader = reader units = units taxes = taxes ).
+    cl_abap_unit_assert=>assert_initial( r-error ).
+    cl_abap_unit_assert=>assert_equals( act = reader->asked exp = `90000001` ).
+    cl_abap_unit_assert=>assert_equals( act = lines( r-invoice-t_line ) exp = 2 ).
+    cl_abap_unit_assert=>assert_equals( act = r-invoice-t_line[ id = `000020` ]-seller_item_id exp = `SEAL` ).
+    cl_abap_unit_assert=>assert_equals( act = r-invoice-t_line[ id = `000020` ]-unit exp = `C62` ).
+    cl_abap_unit_assert=>assert_equals( act = r-invoice-totals-due exp = `59.50` ).
+  ENDMETHOD.
+
+  METHOD passes_the_reader_error.
+    reader->failure = `No authorization for sales organization 1000`.
+    DATA(r) = zabapdoc_cl_adoc_sap=>from_billing( header = header reader = reader units = units taxes = taxes ).
+    cl_abap_unit_assert=>assert_char_cp( act = r-error exp = `*No authorization for sales organization 1000` ).
+    cl_abap_unit_assert=>assert_initial( r-invoice ).
+  ENDMETHOD.
+
+  METHOD rejects_cancelled_and_foreign.
+    reader->document-fksto = 'X'.
+    DATA(r) = zabapdoc_cl_adoc_sap=>from_billing( header = header reader = reader units = units taxes = taxes ).
+    cl_abap_unit_assert=>assert_not_initial( r-error ).
+    CLEAR reader->document-fksto.
+    reader->document-vbeln = `0090000002`.
+    r = zabapdoc_cl_adoc_sap=>from_billing( header = header reader = reader units = units taxes = taxes ).
+    cl_abap_unit_assert=>assert_not_initial( r-error ).
+    reader->document-vbeln = `0090000001`.
+    CLEAR reader->items.
+    r = zabapdoc_cl_adoc_sap=>from_billing( header = header reader = reader units = units taxes = taxes ).
+    cl_abap_unit_assert=>assert_not_initial( r-error ).
+    cl_abap_unit_assert=>assert_initial( r-invoice ).
+  ENDMETHOD.
+
+  METHOD needs_tax_data_per_item.
+    DELETE taxes WHERE posnr = `000020`.
+    DATA(r) = zabapdoc_cl_adoc_sap=>from_billing( header = header reader = reader units = units taxes = taxes ).
+    cl_abap_unit_assert=>assert_char_cp( act = r-error exp = `*000020*` ).
+    cl_abap_unit_assert=>assert_initial( r-invoice ).
+  ENDMETHOD.
+
+  METHOD needs_a_reader.
+    CLEAR reader.
+    DATA(r) = zabapdoc_cl_adoc_sap=>from_billing( header = header reader = reader units = units taxes = taxes ).
+    cl_abap_unit_assert=>assert_not_initial( r-error ).
+  ENDMETHOD.
+ENDCLASS.
