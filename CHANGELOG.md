@@ -8,6 +8,8 @@ Add `from_billing`: read a billing document through `zabapdoc_if_adoc_sap_bill`,
 
 `from_billing` also rejects a document that cancels another one, and a credit memo under a header with the type of an invoice. Both were mapped as an invoice.
 
+Build against abap-einvoice 0.7.0. Pull that version with this one.
+
 ## 0.2.1
 
 Pin the billing adapter tests to abap-einvoice 0.6.0 and its matching 702 downport. No API changes.
