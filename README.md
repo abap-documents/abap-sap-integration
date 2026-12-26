@@ -6,7 +6,7 @@ Business data mapping.
 
 Install these dependencies with abapGit first. Use matching 702 branches on older systems.
 
-- [abap-einvoice](https://github.com/abap-documents/abap-einvoice/tree/1af9db4b7bcff1bec171042026bcdfd4ca6aaf46)
+- [abap-einvoice](https://github.com/abap-documents/abap-einvoice/tree/596fb7d65b3173bc417a566e7bf684d830d42378)
 
 Install this repository in its own package. Run `npm ci && npm test` for Standard and Cloud syntax and transpiled unit tests. CI also checks a downport. SAP activation, output devices and live services remain unverified.
 
