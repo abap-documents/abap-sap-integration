@@ -118,6 +118,16 @@ CLASS zabapdoc_cl_adoc_sap IMPLEMENTATION.
       result-error = |Billing document { header-number } is missing, cancelled or has no items|.
       RETURN.
     ENDIF.
+    " the document that cancels another one is no invoice, and a credit memo is one
+    " with the opposite sign: its amounts are positive in VBRP too
+    IF document-sfakn IS NOT INITIAL OR document-vbtyp = 'N' OR document-vbtyp = 'S'.
+      result-error = |Billing document { header-number } is the cancellation of another one|.
+      RETURN.
+    ENDIF.
+    IF ( document-vbtyp = 'O' OR document-vbtyp = '6' ) AND header-type_code <> `381` AND header-type_code <> `261`.
+      result-error = |Billing document { header-number } is a credit memo: it needs a credit note type, not { header-type_code }|.
+      RETURN.
+    ENDIF.
     LOOP AT rows INTO DATA(row).
       found = row-vbeln.
       SHIFT found LEFT DELETING LEADING `0`.

@@ -60,7 +60,9 @@ DATA(mapped) = zabapdoc_cl_adoc_sap=>from_billing(
 - `units`: the invoice code for each sales unit of the items.
 - `taxes`: tax category and rate for each item number. The billing items carry neither, so an item without an entry is an error.
 
-The mapper rejects a document the reader could not read, a cancelled one (`fksto`), one with another number than asked for, one with an item of another document and one without items. The first error message of the reader is part of `error`. Everything else is the check of `from_vbrp`.
+The mapper rejects a document the reader could not read, a cancelled one (`fksto`), one that cancels another (`sfakn`, or category `N` or `S` in `vbtyp`), a credit memo (category `O` or `6`) under a header whose type is not 381 or 261, one with another number than asked for, one with an item of another document and one without items. The first error message of the reader is part of `error`. Everything else is the check of `from_vbrp`.
+
+Amounts are taken as the reader returns them. SAP stores the amounts of a currency without two decimals, such as JPY, with the decimal point shifted (1000 JPY as 10.00). Convert them in your reader for such a currency.
 
 The interface is a copy of the billing contract of [business-api](https://github.com/abap-util/business-api) (`zabaputil_if_bus_sd_bill`), trimmed to `read` and the types it names. On a system with business-api and its implementations, a reader passes the call on to its factory - see [examples/classic.abap](examples/classic.abap). Without it, implement `read( )` with your own authorized access. The unit tests use a reader with fixed rows; no reader has run on an SAP system.
 

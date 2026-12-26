@@ -75,6 +75,8 @@ CLASS ltcl_contract DEFINITION FINAL FOR TESTING DURATION SHORT RISK LEVEL HARML
     METHODS passes_the_reader_error FOR TESTING.
     METHODS rejects_cancelled_and_foreign FOR TESTING.
     METHODS rejects_a_foreign_item FOR TESTING.
+    METHODS rejects_a_cancellation FOR TESTING.
+    METHODS needs_the_type_of_a_credit FOR TESTING.
     METHODS needs_tax_data_per_item FOR TESTING.
     METHODS needs_a_reader FOR TESTING.
 ENDCLASS.
@@ -131,6 +133,31 @@ CLASS ltcl_contract IMPLEMENTATION.
     DATA(r) = zabapdoc_cl_adoc_sap=>from_billing( header = header reader = reader units = units taxes = taxes ).
     cl_abap_unit_assert=>assert_char_cp( act = r-error exp = `*000020*` ).
     cl_abap_unit_assert=>assert_initial( r-invoice ).
+  ENDMETHOD.
+
+  METHOD rejects_a_cancellation.
+    " the document that cancels another one: FKSTO stands on the cancelled one only
+    reader->document-sfakn = `0090000000`.
+    DATA(r) = zabapdoc_cl_adoc_sap=>from_billing( header = header reader = reader units = units taxes = taxes ).
+    cl_abap_unit_assert=>assert_char_cp( act = r-error exp = `*cancellation*` ).
+    CLEAR reader->document-sfakn.
+    reader->document-vbtyp = 'N'.
+    r = zabapdoc_cl_adoc_sap=>from_billing( header = header reader = reader units = units taxes = taxes ).
+    cl_abap_unit_assert=>assert_char_cp( act = r-error exp = `*cancellation*` ).
+    cl_abap_unit_assert=>assert_initial( r-invoice ).
+  ENDMETHOD.
+
+  METHOD needs_the_type_of_a_credit.
+    " a credit memo under the type of an invoice would bill what it gives back
+    reader->document-vbtyp = 'O'.
+    header-type_code = `380`.
+    DATA(r) = zabapdoc_cl_adoc_sap=>from_billing( header = header reader = reader units = units taxes = taxes ).
+    cl_abap_unit_assert=>assert_char_cp( act = r-error exp = `*credit memo*` ).
+    cl_abap_unit_assert=>assert_initial( r-invoice ).
+    header-type_code = `381`.
+    r = zabapdoc_cl_adoc_sap=>from_billing( header = header reader = reader units = units taxes = taxes ).
+    cl_abap_unit_assert=>assert_initial( r-error ).
+    cl_abap_unit_assert=>assert_equals( act = lines( r-invoice-t_line ) exp = 2 ).
   ENDMETHOD.
 
   METHOD needs_tax_data_per_item.
