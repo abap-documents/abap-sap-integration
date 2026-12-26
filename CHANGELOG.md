@@ -6,6 +6,8 @@ Add `from_billing`: read a billing document through `zabapdoc_if_adoc_sap_bill`,
 
 `from_billing` rejects an item of another billing document, as `from_vbrp` does. It put the number of the header on every item, so a foreign item became a line of the invoice.
 
+`from_billing` also rejects a document that cancels another one, and a credit memo under a header with the type of an invoice. Both were mapped as an invoice.
+
 ## 0.2.1
 
 Pin the billing adapter tests to abap-einvoice 0.6.0 and its matching 702 downport. No API changes.

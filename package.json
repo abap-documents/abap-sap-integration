@@ -1,6 +1,5 @@
 {
   "name": "abap-sap-integration",
-  "version": "0.1.0",
   "license": "MIT",
   "devDependencies": {
     "@abap-documents/tools": "github:abap-documents/.github#dfdb4c06cf7798494a76a872ef68946a6c047b52",
