@@ -1,12 +1,14 @@
 CLASS ltcl_test DEFINITION FINAL FOR TESTING DURATION SHORT RISK LEVEL HARMLESS.
   PRIVATE SECTION.
     METHODS map FOR TESTING.
+    METHODS names_the_row FOR TESTING.
 ENDCLASS.
 CLASS ltcl_test IMPLEMENTATION.
   METHOD map.
     DATA(h) = zabapdoc_cl_adoc_einv_demo=>invoice( ).
     CLEAR h-t_allowance_charge.
-    DATA(rows) = VALUE zabapdoc_cl_adoc_sap=>ty_positions( ( document = h-order_ref position = `000010` currency = h-currency
+    DATA(rows) = VALUE zabapdoc_cl_adoc_sap=>ty_positions( (
+      document = h-order_ref position = `000010` currency = h-currency
       quantity = 2 net_price = 15 iso_unit = `C62` vat_category = `S` vat_rate = 19 description = `Test` ) ).
     DATA(r) = zabapdoc_cl_adoc_sap=>map( header = h positions = rows ).
     cl_abap_unit_assert=>assert_initial( r-error ).
@@ -16,11 +18,31 @@ CLASS ltcl_test IMPLEMENTATION.
     cl_abap_unit_assert=>assert_not_initial( r-error ).
     cl_abap_unit_assert=>assert_initial( r-invoice ).
   ENDMETHOD.
+
+  METHOD names_the_row.
+    " the message names the row that repeats a position, not the one it repeats
+    DATA(h) = zabapdoc_cl_adoc_einv_demo=>invoice( ).
+    CLEAR h-t_allowance_charge.
+    DATA(row) = VALUE zabapdoc_cl_adoc_sap=>ty_position(
+      document = h-order_ref position = `000010` currency = h-currency
+      quantity = 1 net_price = 15 iso_unit = `C62` vat_category = `S` vat_rate = 19 ).
+    DATA(rows) = VALUE zabapdoc_cl_adoc_sap=>ty_positions( ( row ) ).
+    row-position = `000020`.
+    INSERT row INTO TABLE rows.
+    row-position = `000010`.
+    INSERT row INTO TABLE rows.
+    DATA(r) = zabapdoc_cl_adoc_sap=>map( header = h positions = rows ).
+    cl_abap_unit_assert=>assert_char_cp( act = r-error exp = `*row 3` ).
+    cl_abap_unit_assert=>assert_initial( r-invoice ).
+  ENDMETHOD.
 ENDCLASS.
 
 CLASS ltcl_billing DEFINITION FINAL FOR TESTING DURATION SHORT RISK LEVEL HARMLESS.
   PRIVATE SECTION.
     METHODS billing FOR TESTING.
+    METHODS unknown_unit FOR TESTING.
+    METHODS precision_loss FOR TESTING.
+    METHODS header_adjustment FOR TESTING.
 ENDCLASS.
 CLASS ltcl_billing IMPLEMENTATION.
   METHOD billing.
@@ -39,6 +61,42 @@ CLASS ltcl_billing IMPLEMENTATION.
     rows[ 1 ]-vbeln = `other`.
     r = zabapdoc_cl_adoc_sap=>from_vbrp( header = h items = rows units = units ).
     cl_abap_unit_assert=>assert_not_initial( r-error ).
+  ENDMETHOD.
+
+  METHOD unknown_unit.
+    " the message names the row of the unit without a code
+    DATA(h) = zabapdoc_cl_adoc_einv_demo=>invoice( ).
+    CLEAR h-t_allowance_charge.
+    DATA(rows) = VALUE zabapdoc_cl_adoc_sap=>ty_legacy_items(
+      waerk = h-currency vbeln = h-number fkimg = 1 netwr = 10 vat_category = `S` vat_rate = 19
+      ( posnr = `10` vrkme = `ST` ) ( posnr = `20` vrkme = `KAR` ) ).
+    DATA(units) = VALUE zabapdoc_cl_adoc_sap=>ty_units( ( source = `H` code = `HUR` ) ( source = `ST` code = `C62` ) ).
+    DATA(r) = zabapdoc_cl_adoc_sap=>from_vbrp( header = h items = rows units = units ).
+    cl_abap_unit_assert=>assert_char_cp( act = r-error exp = `*row 2` ).
+    cl_abap_unit_assert=>assert_initial( r-invoice ).
+  ENDMETHOD.
+
+  METHOD precision_loss.
+    " a unit price of six decimals does not give the net amount back
+    DATA(h) = zabapdoc_cl_adoc_einv_demo=>invoice( ).
+    CLEAR h-t_allowance_charge.
+    DATA(rows) = VALUE zabapdoc_cl_adoc_sap=>ty_legacy_items( ( vbeln = h-number posnr = `10`
+      fkimg = 3000000 netwr = 1 waerk = h-currency vrkme = `ST` vat_category = `S` vat_rate = 19 ) ).
+    DATA(units) = VALUE zabapdoc_cl_adoc_sap=>ty_units( ( source = `ST` code = `C62` ) ).
+    DATA(r) = zabapdoc_cl_adoc_sap=>from_vbrp( header = h items = rows units = units ).
+    cl_abap_unit_assert=>assert_char_cp( act = r-error exp = `Price precision loss*` ).
+    cl_abap_unit_assert=>assert_initial( r-invoice ).
+  ENDMETHOD.
+
+  METHOD header_adjustment.
+    " an allowance of the header would change the amount that was billed
+    DATA(h) = zabapdoc_cl_adoc_einv_demo=>invoice( ).
+    h-t_allowance_charge = VALUE #( ( amount = 5 vat_category = `S` vat_rate = 19 ) ).
+    DATA(rows) = VALUE zabapdoc_cl_adoc_sap=>ty_legacy_items( ( vbeln = h-number posnr = `10`
+      fkimg = 2 netwr = 30 waerk = h-currency vrkme = `ST` vat_category = `S` vat_rate = 19 ) ).
+    DATA(units) = VALUE zabapdoc_cl_adoc_sap=>ty_units( ( source = `ST` code = `C62` ) ).
+    DATA(r) = zabapdoc_cl_adoc_sap=>from_vbrp( header = h items = rows units = units ).
+    cl_abap_unit_assert=>assert_char_cp( act = r-error exp = `*without additional adjustments` ).
   ENDMETHOD.
 ENDCLASS.
 

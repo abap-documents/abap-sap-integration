@@ -1,69 +1,97 @@
 CLASS zabapdoc_cl_adoc_sap DEFINITION PUBLIC FINAL CREATE PUBLIC.
   PUBLIC SECTION.
     TYPES: BEGIN OF ty_position,
-             document TYPE string,
-             position TYPE string,
-             material TYPE string,
-             description TYPE string,
-             quantity TYPE zabapdoc_cl_adoc_einv=>ty_quantity,
-             iso_unit TYPE string,
-             net_price TYPE zabapdoc_cl_adoc_einv=>ty_price,
-             currency TYPE string,
+             document     TYPE string,
+             position     TYPE string,
+             material     TYPE string,
+             description  TYPE string,
+             quantity     TYPE zabapdoc_cl_adoc_einv=>ty_quantity,
+             iso_unit     TYPE string,
+             net_price    TYPE zabapdoc_cl_adoc_einv=>ty_price,
+             currency     TYPE string,
              vat_category TYPE string,
-             vat_rate TYPE p LENGTH 6 DECIMALS 2,
+             vat_rate     TYPE p LENGTH 6 DECIMALS 2,
            END OF ty_position,
            ty_positions TYPE STANDARD TABLE OF ty_position WITH EMPTY KEY,
            BEGIN OF ty_result,
-             error TYPE string,
+             error   TYPE string,
              invoice TYPE zabapdoc_cl_adoc_einv=>ty_s_invoice,
            END OF ty_result.
     TYPES: BEGIN OF ty_api_item,
-             billingdocument TYPE string,
-             billingdocumentitem TYPE string,
-             material TYPE string,
+             billingdocument         TYPE string,
+             billingdocumentitem     TYPE string,
+             material                TYPE string,
              billingdocumentitemtext TYPE string,
-             billingquantity TYPE zabapdoc_cl_adoc_einv=>ty_quantity,
-             billingquantityunit TYPE string,
-             netamount TYPE zabapdoc_cl_adoc_einv=>ty_amount,
-             transactioncurrency TYPE string,
-             vat_category TYPE string,
-             vat_rate TYPE p LENGTH 6 DECIMALS 2,
+             billingquantity         TYPE zabapdoc_cl_adoc_einv=>ty_quantity,
+             billingquantityunit     TYPE string,
+             netamount               TYPE zabapdoc_cl_adoc_einv=>ty_amount,
+             transactioncurrency     TYPE string,
+             vat_category            TYPE string,
+             vat_rate                TYPE p LENGTH 6 DECIMALS 2,
            END OF ty_api_item,
            ty_api_items TYPE STANDARD TABLE OF ty_api_item WITH EMPTY KEY,
            BEGIN OF ty_legacy,
-             vbeln TYPE string,
-             posnr TYPE string,
-             matnr TYPE string,
-             arktx TYPE string,
-             fkimg TYPE zabapdoc_cl_adoc_einv=>ty_quantity,
-             vrkme TYPE string,
-             netwr TYPE zabapdoc_cl_adoc_einv=>ty_amount,
-             waerk TYPE string,
+             vbeln        TYPE string,
+             posnr        TYPE string,
+             matnr        TYPE string,
+             arktx        TYPE string,
+             fkimg        TYPE zabapdoc_cl_adoc_einv=>ty_quantity,
+             vrkme        TYPE string,
+             netwr        TYPE zabapdoc_cl_adoc_einv=>ty_amount,
+             waerk        TYPE string,
              vat_category TYPE string,
-             vat_rate TYPE p LENGTH 6 DECIMALS 2,
+             vat_rate     TYPE p LENGTH 6 DECIMALS 2,
            END OF ty_legacy,
            ty_legacy_items TYPE STANDARD TABLE OF ty_legacy WITH EMPTY KEY,
            BEGIN OF ty_unit,
              source TYPE string,
-             code TYPE string,
+             code   TYPE string,
            END OF ty_unit,
            ty_units TYPE SORTED TABLE OF ty_unit WITH UNIQUE KEY source.
-    CLASS-METHODS from_api IMPORTING header TYPE zabapdoc_cl_adoc_einv=>ty_s_invoice
-      items TYPE ty_api_items units TYPE ty_units RETURNING VALUE(result) TYPE ty_result.
-    CLASS-METHODS from_vbrp IMPORTING header TYPE zabapdoc_cl_adoc_einv=>ty_s_invoice
-      items TYPE ty_legacy_items units TYPE ty_units RETURNING VALUE(result) TYPE ty_result.
     TYPES: BEGIN OF ty_tax,
-             posnr TYPE n LENGTH 6,
+             posnr        TYPE n LENGTH 6,
              vat_category TYPE string,
-             vat_rate TYPE p LENGTH 6 DECIMALS 2,
+             vat_rate     TYPE p LENGTH 6 DECIMALS 2,
            END OF ty_tax,
            ty_taxes TYPE SORTED TABLE OF ty_tax WITH UNIQUE KEY posnr.
-    CLASS-METHODS from_billing IMPORTING header TYPE zabapdoc_cl_adoc_einv=>ty_s_invoice
-      reader TYPE REF TO zabapdoc_if_adoc_sap_bill units TYPE ty_units taxes TYPE ty_taxes
-      RETURNING VALUE(result) TYPE ty_result.
-    CLASS-METHODS map IMPORTING header TYPE zabapdoc_cl_adoc_einv=>ty_s_invoice
-      positions TYPE ty_positions RETURNING VALUE(result) TYPE ty_result.
+
+    "! Map the billing items of an OData projection. The header number is the billing document.
+    CLASS-METHODS from_api
+      IMPORTING
+        header        TYPE zabapdoc_cl_adoc_einv=>ty_s_invoice
+        items         TYPE ty_api_items
+        units         TYPE ty_units
+      RETURNING
+        VALUE(result) TYPE ty_result.
+
+    "! Map rows with the fields of VBRP. The checks are those of from_api.
+    CLASS-METHODS from_vbrp
+      IMPORTING
+        header        TYPE zabapdoc_cl_adoc_einv=>ty_s_invoice
+        items         TYPE ty_legacy_items
+        units         TYPE ty_units
+      RETURNING
+        VALUE(result) TYPE ty_result.
+
+    "! Read the billing document of the header number through a reader and map it.
+    CLASS-METHODS from_billing
+      IMPORTING
+        header        TYPE zabapdoc_cl_adoc_einv=>ty_s_invoice
+        reader        TYPE REF TO zabapdoc_if_adoc_sap_bill
+        units         TYPE ty_units
+        taxes         TYPE ty_taxes
+      RETURNING
+        VALUE(result) TYPE ty_result.
+
+    "! Map positions with agreed unit prices and recalculate the totals. Check error before using invoice.
+    CLASS-METHODS map
+      IMPORTING
+        header        TYPE zabapdoc_cl_adoc_einv=>ty_s_invoice
+        positions     TYPE ty_positions
+      RETURNING
+        VALUE(result) TYPE ty_result.
 ENDCLASS.
+
 CLASS zabapdoc_cl_adoc_sap IMPLEMENTATION.
   METHOD map.
     IF header-order_ref IS INITIAL OR header-currency IS INITIAL OR positions IS INITIAL.
@@ -74,8 +102,8 @@ CLASS zabapdoc_cl_adoc_sap IMPLEMENTATION.
     CLEAR invoice-t_line.
     LOOP AT positions INTO DATA(row).
       IF row-document <> header-order_ref OR row-currency <> header-currency OR row-position IS INITIAL
-         OR row-quantity <= 0 OR row-iso_unit IS INITIAL OR row-net_price < 0 OR row-vat_category IS INITIAL
-         OR line_exists( invoice-t_line[ id = row-position ] ).
+          OR row-quantity <= 0 OR row-iso_unit IS INITIAL OR row-net_price < 0 OR row-vat_category IS INITIAL
+          OR line_exists( invoice-t_line[ id = row-position ] ).
         result-error = |Invalid or duplicate position at row { sy-tabix }|.
         RETURN.
       ENDIF.
@@ -90,7 +118,8 @@ CLASS zabapdoc_cl_adoc_sap IMPLEMENTATION.
     DATA(api) = VALUE ty_api_items( FOR item IN items (
       billingdocument = item-vbeln billingdocumentitem = item-posnr material = item-matnr
       billingdocumentitemtext = item-arktx billingquantity = item-fkimg billingquantityunit = item-vrkme
-      netamount = item-netwr transactioncurrency = item-waerk vat_category = item-vat_category vat_rate = item-vat_rate ) ).
+      netamount = item-netwr transactioncurrency = item-waerk
+      vat_category = item-vat_category vat_rate = item-vat_rate ) ).
     result = from_api( header = header items = api units = units ).
   ENDMETHOD.
 
@@ -100,8 +129,14 @@ CLASS zabapdoc_cl_adoc_sap IMPLEMENTATION.
       result-error = `Supply a billing reader and a billing number`.
       RETURN.
     ENDIF.
-    reader->read( EXPORTING iv_vbeln = header-number
-      IMPORTING es_vbrk = DATA(document) et_vbrp = DATA(rows) ev_is_error = DATA(failed) et_bapiret = DATA(messages) ).
+    reader->read(
+      EXPORTING
+        iv_vbeln    = header-number
+      IMPORTING
+        es_vbrk     = DATA(document)
+        et_vbrp     = DATA(rows)
+        ev_is_error = DATA(failed)
+        et_bapiret  = DATA(messages) ).
     IF failed = abap_true.
       result-error = |Billing document { header-number } could not be read|.
       LOOP AT messages INTO DATA(message) WHERE type = 'E' OR type = 'A' OR type = 'X'.
@@ -110,7 +145,7 @@ CLASS zabapdoc_cl_adoc_sap IMPLEMENTATION.
       ENDLOOP.
       RETURN.
     ENDIF.
-    DATA(expected) = CONV string( header-number ).
+    DATA(expected) = header-number.
     DATA(found) = CONV string( document-vbeln ).
     SHIFT expected LEFT DELETING LEADING `0`.
     SHIFT found LEFT DELETING LEADING `0`.
@@ -125,7 +160,8 @@ CLASS zabapdoc_cl_adoc_sap IMPLEMENTATION.
       RETURN.
     ENDIF.
     IF ( document-vbtyp = 'O' OR document-vbtyp = '6' ) AND header-type_code <> `381` AND header-type_code <> `261`.
-      result-error = |Billing document { header-number } is a credit memo: it needs a credit note type, not { header-type_code }|.
+      result-error = |Billing document { header-number } is a credit memo: |
+        && |it needs a credit note type, not { header-type_code }|.
       RETURN.
     ENDIF.
     LOOP AT rows INTO DATA(row).
@@ -155,14 +191,21 @@ CLASS zabapdoc_cl_adoc_sap IMPLEMENTATION.
     ENDIF.
     LOOP AT items INTO DATA(item).
       IF item-billingdocument <> header-number OR item-billingquantity <= 0 OR item-netamount < 0
-         OR NOT line_exists( units[ source = item-billingquantityunit ] ).
+          OR NOT line_exists( units[ source = item-billingquantityunit ] ).
         result-error = |Invalid billing item or unit at row { sy-tabix }|.
         RETURN.
       ENDIF.
-      INSERT VALUE #( document = header-order_ref position = item-billingdocumentitem material = item-material
-        description = item-billingdocumentitemtext quantity = item-billingquantity iso_unit = units[ source = item-billingquantityunit ]-code
-        net_price = item-netamount / item-billingquantity currency = item-transactioncurrency
-        vat_category = item-vat_category vat_rate = item-vat_rate ) INTO TABLE rows.
+      INSERT VALUE #(
+        document     = header-order_ref
+        position     = item-billingdocumentitem
+        material     = item-material
+        description  = item-billingdocumentitemtext
+        quantity     = item-billingquantity
+        iso_unit     = units[ source = item-billingquantityunit ]-code
+        net_price    = item-netamount / item-billingquantity
+        currency     = item-transactioncurrency
+        vat_category = item-vat_category
+        vat_rate     = item-vat_rate ) INTO TABLE rows.
     ENDLOOP.
     result = map( header = header positions = rows ).
     IF result-error IS NOT INITIAL.
