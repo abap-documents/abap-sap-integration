@@ -8,6 +8,10 @@ Add `from_billing`: read a billing document through `zabapdoc_if_adoc_sap_bill`,
 
 `from_billing` also rejects a document that cancels another one, and a credit memo under a header with the type of an invoice. Both were mapped as an invoice.
 
+`from_billing` converts the amounts of currencies without two decimals: VBRP stores 1000 JPY as 10.00, and the invoice was made out for 10.00. The reader returns the amounts as the table stores them. `from_vbrp` has the parameter `stored` for rows taken from the table; without it the amounts are taken as they are, as before.
+
+A small unit price no longer ends in "Price precision loss": the line gets the price of 10, 100, 1000 or 10000 units, or of the whole quantity, with that quantity as its price base quantity. `ty_position` has the field `price_base` for a price that is agreed per 100 pieces.
+
 Build against abap-einvoice 0.7.0. Pull that version with this one.
 
 ## 0.2.1
