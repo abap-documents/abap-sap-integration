@@ -6,7 +6,8 @@
 "
 " Without business-api, implement read( ) with your own authorized access instead:
 " clear the four results, fill es_vbrk and et_vbrp, and report a failure with
-" ev_is_error and a message of type E in et_bapiret.
+" ev_is_error and a message of type E in et_bapiret. Return the amounts as VBRP stores
+" them: from_billing converts those of a currency without two decimals, such as JPY.
 CLASS zcl_my_billing_reader DEFINITION PUBLIC FINAL CREATE PUBLIC.
   PUBLIC SECTION.
     INTERFACES zabapdoc_if_adoc_sap_bill.

@@ -11,6 +11,7 @@ CLASS zabapdoc_cl_adoc_sap DEFINITION PUBLIC FINAL CREATE PUBLIC.
              currency     TYPE string,
              vat_category TYPE string,
              vat_rate     TYPE p LENGTH 6 DECIMALS 2,
+             price_base   TYPE zabapdoc_cl_adoc_einv=>ty_quantity,
            END OF ty_position,
            ty_positions TYPE STANDARD TABLE OF ty_position WITH EMPTY KEY,
            BEGIN OF ty_result,
@@ -65,15 +66,18 @@ CLASS zabapdoc_cl_adoc_sap DEFINITION PUBLIC FINAL CREATE PUBLIC.
         VALUE(result) TYPE ty_result.
 
     "! Map rows with the fields of VBRP. The checks are those of from_api.
+    "! @parameter stored | abap_true: netwr is what the table holds, with the decimal point shifted for JPY or KWD
     CLASS-METHODS from_vbrp
       IMPORTING
         header        TYPE zabapdoc_cl_adoc_einv=>ty_s_invoice
         items         TYPE ty_legacy_items
         units         TYPE ty_units
+        stored        TYPE abap_bool DEFAULT abap_false
       RETURNING
         VALUE(result) TYPE ty_result.
 
     "! Read the billing document of the header number through a reader and map it.
+    "! The reader returns the amounts as VBRP stores them; they are converted here.
     CLASS-METHODS from_billing
       IMPORTING
         header        TYPE zabapdoc_cl_adoc_einv=>ty_s_invoice
@@ -90,6 +94,27 @@ CLASS zabapdoc_cl_adoc_sap DEFINITION PUBLIC FINAL CREATE PUBLIC.
         positions     TYPE ty_positions
       RETURNING
         VALUE(result) TYPE ty_result.
+  PRIVATE SECTION.
+    TYPES: BEGIN OF ty_currency,
+             currency TYPE string,
+             decimals TYPE i,
+           END OF ty_currency.
+    "! The currencies asked for so far
+    CLASS-DATA gt_currency TYPE SORTED TABLE OF ty_currency WITH UNIQUE KEY currency.
+
+    "! The decimals of a currency on this system (table TCURX), 2 for one without an entry
+    CLASS-METHODS decimals_of
+      IMPORTING
+        currency      TYPE string
+      RETURNING
+        VALUE(result) TYPE i.
+
+    "! The price of an item: per unit, or for a base quantity where that price does not give the net amount back
+    CLASS-METHODS set_price
+      IMPORTING
+        amount   TYPE zabapdoc_cl_adoc_einv=>ty_amount
+      CHANGING
+        position TYPE ty_position.
 ENDCLASS.
 
 CLASS zabapdoc_cl_adoc_sap IMPLEMENTATION.
@@ -103,19 +128,38 @@ CLASS zabapdoc_cl_adoc_sap IMPLEMENTATION.
     LOOP AT positions INTO DATA(row).
       IF row-document <> header-order_ref OR row-currency <> header-currency OR row-position IS INITIAL
           OR row-quantity <= 0 OR row-iso_unit IS INITIAL OR row-net_price < 0 OR row-vat_category IS INITIAL
+          OR row-price_base < 0
           OR line_exists( invoice-t_line[ id = row-position ] ).
         result-error = |Invalid or duplicate position at row { sy-tabix }|.
         RETURN.
       ENDIF.
       INSERT VALUE #( id = row-position seller_item_id = row-material name = row-description
         quantity = row-quantity unit = row-iso_unit net_price = row-net_price
-        vat_category = row-vat_category vat_rate = row-vat_rate ) INTO TABLE invoice-t_line.
+        vat_category = row-vat_category vat_rate = row-vat_rate
+        price_base_quantity = row-price_base
+        price_base_unit = COND #( WHEN row-price_base IS NOT INITIAL THEN row-iso_unit ) ) INTO TABLE invoice-t_line.
     ENDLOOP.
     result-invoice = zabapdoc_cl_adoc_einv=>calculate( invoice ).
   ENDMETHOD.
 
   METHOD from_vbrp.
-    DATA(api) = VALUE ty_api_items( FOR item IN items (
+    TYPES ty_exact TYPE p LENGTH 16 DECIMALS 7.
+    DATA(rows) = items.
+    IF stored = abap_true.
+      LOOP AT rows ASSIGNING FIELD-SYMBOL(<row>).
+        " the table has two decimals for every currency: 1000 JPY stand there as 10.00
+        DATA(exact) = CONV ty_exact( <row>-netwr * 100 ).
+        DO decimals_of( <row>-waerk ) TIMES.
+          exact = exact / 10.
+        ENDDO.
+        <row>-netwr = exact.
+        IF <row>-netwr <> exact.
+          result-error = |Item { <row>-posnr }: an invoice has 2 decimals, the amount in { <row>-waerk } needs more|.
+          RETURN.
+        ENDIF.
+      ENDLOOP.
+    ENDIF.
+    DATA(api) = VALUE ty_api_items( FOR item IN rows (
       billingdocument = item-vbeln billingdocumentitem = item-posnr material = item-matnr
       billingdocumentitemtext = item-arktx billingquantity = item-fkimg billingquantityunit = item-vrkme
       netamount = item-netwr transactioncurrency = item-waerk
@@ -180,7 +224,7 @@ CLASS zabapdoc_cl_adoc_sap IMPLEMENTATION.
         fkimg = row-fkimg vrkme = row-vrkme netwr = row-netwr waerk = document-waerk
         vat_category = tax-vat_category vat_rate = tax-vat_rate ) INTO TABLE items.
     ENDLOOP.
-    result = from_vbrp( header = header items = items units = units ).
+    result = from_vbrp( header = header items = items units = units stored = abap_true ).
   ENDMETHOD.
 
   METHOD from_api.
@@ -195,17 +239,18 @@ CLASS zabapdoc_cl_adoc_sap IMPLEMENTATION.
         result-error = |Invalid billing item or unit at row { sy-tabix }|.
         RETURN.
       ENDIF.
-      INSERT VALUE #(
+      DATA(row) = VALUE ty_position(
         document     = header-order_ref
         position     = item-billingdocumentitem
         material     = item-material
         description  = item-billingdocumentitemtext
         quantity     = item-billingquantity
         iso_unit     = units[ source = item-billingquantityunit ]-code
-        net_price    = item-netamount / item-billingquantity
         currency     = item-transactioncurrency
         vat_category = item-vat_category
-        vat_rate     = item-vat_rate ) INTO TABLE rows.
+        vat_rate     = item-vat_rate ).
+      set_price( EXPORTING amount = item-netamount CHANGING position = row ).
+      INSERT row INTO TABLE rows.
     ENDLOOP.
     result = map( header = header positions = rows ).
     IF result-error IS NOT INITIAL.
@@ -218,5 +263,40 @@ CLASS zabapdoc_cl_adoc_sap IMPLEMENTATION.
         RETURN.
       ENDIF.
     ENDLOOP.
+  ENDMETHOD.
+
+  METHOD set_price.
+    position-net_price = amount / position-quantity.
+    DATA(net) = CONV zabapdoc_cl_adoc_einv=>ty_amount( position-net_price * position-quantity ).
+    IF net = amount.
+      RETURN.
+    ENDIF.
+    position-price_base = 1.
+    WHILE position-price_base < 10000.
+      position-price_base = position-price_base * 10.
+      position-net_price = amount * position-price_base / position-quantity.
+      net = position-net_price * position-quantity / position-price_base.
+      IF net = amount.
+        RETURN.
+      ENDIF.
+    ENDWHILE.
+    position-price_base = position-quantity.
+    position-net_price = amount.
+  ENDMETHOD.
+
+  METHOD decimals_of.
+    CONSTANTS probe TYPE p LENGTH 5 DECIMALS 2 VALUE '1.00'.
+    READ TABLE gt_currency INTO DATA(entry) WITH TABLE KEY currency = currency.
+    IF sy-subrc <> 0.
+      " the option CURRENCY writes a number with the decimals of the currency
+      DATA(text) = |{ probe CURRENCY = currency NUMBER = RAW }|.
+      entry-currency = currency.
+      DATA(point) = find( val = text sub = `.` ).
+      IF point >= 0.
+        entry-decimals = strlen( text ) - point - 1.
+      ENDIF.
+      INSERT entry INTO TABLE gt_currency.
+    ENDIF.
+    result = entry-decimals.
   ENDMETHOD.
 ENDCLASS.

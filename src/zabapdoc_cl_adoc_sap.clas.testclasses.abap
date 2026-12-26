@@ -41,7 +41,9 @@ CLASS ltcl_billing DEFINITION FINAL FOR TESTING DURATION SHORT RISK LEVEL HARMLE
   PRIVATE SECTION.
     METHODS billing FOR TESTING.
     METHODS unknown_unit FOR TESTING.
-    METHODS precision_loss FOR TESTING.
+    METHODS small_unit_price FOR TESTING.
+    METHODS price_of_the_whole_quantity FOR TESTING.
+    METHODS price_base_of_a_position FOR TESTING.
     METHODS header_adjustment FOR TESTING.
 ENDCLASS.
 CLASS ltcl_billing IMPLEMENTATION.
@@ -76,16 +78,60 @@ CLASS ltcl_billing IMPLEMENTATION.
     cl_abap_unit_assert=>assert_initial( r-invoice ).
   ENDMETHOD.
 
-  METHOD precision_loss.
-    " a unit price of six decimals does not give the net amount back
+  METHOD small_unit_price.
+    " six decimals of a price per piece do not give the net amount back: the price is the one of 1000 pieces
     DATA(h) = zabapdoc_cl_adoc_einv_demo=>invoice( ).
     CLEAR h-t_allowance_charge.
     DATA(rows) = VALUE zabapdoc_cl_adoc_sap=>ty_legacy_items( ( vbeln = h-number posnr = `10`
       fkimg = 3000000 netwr = 1 waerk = h-currency vrkme = `ST` vat_category = `S` vat_rate = 19 ) ).
     DATA(units) = VALUE zabapdoc_cl_adoc_sap=>ty_units( ( source = `ST` code = `C62` ) ).
     DATA(r) = zabapdoc_cl_adoc_sap=>from_vbrp( header = h items = rows units = units ).
-    cl_abap_unit_assert=>assert_char_cp( act = r-error exp = `Price precision loss*` ).
-    cl_abap_unit_assert=>assert_initial( r-invoice ).
+    cl_abap_unit_assert=>assert_initial( r-error ).
+    DATA(line) = r-invoice-t_line[ 1 ].
+    cl_abap_unit_assert=>assert_equals( act = line-net_amount exp = 1 ).
+    cl_abap_unit_assert=>assert_equals( act = line-quantity exp = 3000000 ).
+    cl_abap_unit_assert=>assert_equals( act = line-net_price exp = `0.000333` ).
+    cl_abap_unit_assert=>assert_equals( act = line-price_base_quantity exp = 1000 ).
+    cl_abap_unit_assert=>assert_equals( act = line-price_base_unit exp = `C62` ).
+    " a price that does is left as it is
+    rows[ 1 ]-fkimg = 3.
+    r = zabapdoc_cl_adoc_sap=>from_vbrp( header = h items = rows units = units ).
+    cl_abap_unit_assert=>assert_equals( act = r-invoice-t_line[ 1 ]-net_price exp = `0.333333` ).
+    cl_abap_unit_assert=>assert_initial( r-invoice-t_line[ 1 ]-price_base_quantity ).
+  ENDMETHOD.
+
+  METHOD price_of_the_whole_quantity.
+    " no power of ten is enough: the net amount is the price of the whole quantity
+    DATA(h) = zabapdoc_cl_adoc_einv_demo=>invoice( ).
+    CLEAR h-t_allowance_charge.
+    DATA(rows) = VALUE zabapdoc_cl_adoc_sap=>ty_legacy_items( ( vbeln = h-number posnr = `10`
+      fkimg = `7000000000` netwr = `99999999.99` waerk = h-currency vrkme = `ST` vat_category = `S` vat_rate = 19 ) ).
+    DATA(units) = VALUE zabapdoc_cl_adoc_sap=>ty_units( ( source = `ST` code = `C62` ) ).
+    DATA(r) = zabapdoc_cl_adoc_sap=>from_vbrp( header = h items = rows units = units ).
+    cl_abap_unit_assert=>assert_initial( r-error ).
+    cl_abap_unit_assert=>assert_equals( act = r-invoice-t_line[ 1 ]-net_amount exp = `99999999.99` ).
+    " the XML has the base quantity: a reader of it comes to the same amount
+    DATA(parsed) = zabapdoc_cl_adoc_einv=>read( zabapdoc_cl_adoc_einv=>write(
+      invoice = r-invoice
+      profile = zabapdoc_cl_adoc_einv=>profiles-en16931 ) ).
+    cl_abap_unit_assert=>assert_equals( act = parsed-t_line[ 1 ]-price_base_quantity exp = `7000000000` ).
+    parsed = zabapdoc_cl_adoc_einv=>calculate( parsed ).
+    cl_abap_unit_assert=>assert_equals( act = parsed-t_line[ 1 ]-net_amount exp = `99999999.99` ).
+  ENDMETHOD.
+
+  METHOD price_base_of_a_position.
+    " the pricing unit of a condition: 4.50 for 100 pieces
+    DATA(h) = zabapdoc_cl_adoc_einv_demo=>invoice( ).
+    CLEAR h-t_allowance_charge.
+    DATA(rows) = VALUE zabapdoc_cl_adoc_sap=>ty_positions( (
+      document = h-order_ref position = `000010` currency = h-currency quantity = 250
+      net_price = `4.50` price_base = 100 iso_unit = `C62` vat_category = `S` vat_rate = 19 ) ).
+    DATA(r) = zabapdoc_cl_adoc_sap=>map( header = h positions = rows ).
+    cl_abap_unit_assert=>assert_equals( act = r-invoice-t_line[ 1 ]-net_amount exp = `11.25` ).
+    cl_abap_unit_assert=>assert_equals( act = r-invoice-t_line[ 1 ]-price_base_quantity exp = 100 ).
+    rows[ 1 ]-price_base = -1.
+    r = zabapdoc_cl_adoc_sap=>map( header = h positions = rows ).
+    cl_abap_unit_assert=>assert_char_cp( act = r-error exp = `*row 1` ).
   ENDMETHOD.
 
   METHOD header_adjustment.
@@ -122,6 +168,8 @@ CLASS ltcl_reader IMPLEMENTATION.
   ENDMETHOD.
 ENDCLASS.
 
+CLASS ltcl_contract DEFINITION DEFERRED.
+CLASS zabapdoc_cl_adoc_sap DEFINITION LOCAL FRIENDS ltcl_contract.
 CLASS ltcl_contract DEFINITION FINAL FOR TESTING DURATION SHORT RISK LEVEL HARMLESS.
   PRIVATE SECTION.
     DATA header TYPE zabapdoc_cl_adoc_einv=>ty_s_invoice.
@@ -137,9 +185,16 @@ CLASS ltcl_contract DEFINITION FINAL FOR TESTING DURATION SHORT RISK LEVEL HARML
     METHODS needs_the_type_of_a_credit FOR TESTING.
     METHODS needs_tax_data_per_item FOR TESTING.
     METHODS needs_a_reader FOR TESTING.
+    METHODS currency_without_decimals FOR TESTING.
+    METHODS currency_with_three_decimals FOR TESTING.
+    METHODS stored_rows FOR TESTING.
+    METHODS teardown.
 ENDCLASS.
 CLASS ltcl_contract IMPLEMENTATION.
   METHOD setup.
+    " the currencies of the system: the transpiled run has no TCURX
+    zabapdoc_cl_adoc_sap=>gt_currency = VALUE #(
+      ( currency = `EUR` decimals = 2 ) ( currency = `JPY` decimals = 0 ) ( currency = `KWD` decimals = 3 ) ).
     header = zabapdoc_cl_adoc_einv_demo=>invoice( ).
     CLEAR header-t_allowance_charge.
     header-number = `90000001`.
@@ -229,5 +284,45 @@ CLASS ltcl_contract IMPLEMENTATION.
     CLEAR reader.
     DATA(r) = zabapdoc_cl_adoc_sap=>from_billing( header = header reader = reader units = units taxes = taxes ).
     cl_abap_unit_assert=>assert_not_initial( r-error ).
+  ENDMETHOD.
+
+  METHOD teardown.
+    CLEAR zabapdoc_cl_adoc_sap=>gt_currency.
+  ENDMETHOD.
+
+  METHOD currency_without_decimals.
+    " VBRP holds 3000 JPY as 30.00
+    header-currency = `JPY`.
+    reader->document-waerk = 'JPY'.
+    DATA(r) = zabapdoc_cl_adoc_sap=>from_billing( header = header reader = reader units = units taxes = taxes ).
+    cl_abap_unit_assert=>assert_initial( r-error ).
+    cl_abap_unit_assert=>assert_equals( act = r-invoice-t_line[ 1 ]-net_amount exp = 3000 ).
+    cl_abap_unit_assert=>assert_equals( act = r-invoice-t_line[ 1 ]-net_price exp = 1500 ).
+    cl_abap_unit_assert=>assert_equals( act = r-invoice-totals-net_total exp = 5000 ).
+    cl_abap_unit_assert=>assert_equals( act = r-invoice-totals-due exp = 5950 ).
+  ENDMETHOD.
+
+  METHOD currency_with_three_decimals.
+    " VBRP holds 3.000 KWD as 30.00, and 2.005 KWD as 20.05: an invoice has no third decimal
+    header-currency = `KWD`.
+    reader->document-waerk = 'KWD'.
+    DATA(r) = zabapdoc_cl_adoc_sap=>from_billing( header = header reader = reader units = units taxes = taxes ).
+    cl_abap_unit_assert=>assert_initial( r-error ).
+    cl_abap_unit_assert=>assert_equals( act = r-invoice-totals-net_total exp = 5 ).
+    reader->items[ 2 ]-netwr = `20.05`.
+    r = zabapdoc_cl_adoc_sap=>from_billing( header = header reader = reader units = units taxes = taxes ).
+    cl_abap_unit_assert=>assert_char_cp( act = r-error exp = `*000020*2 decimals*KWD*` ).
+    cl_abap_unit_assert=>assert_initial( r-invoice ).
+  ENDMETHOD.
+
+  METHOD stored_rows.
+    " rows of from_vbrp are taken as they are, unless the caller says they are those of the table
+    header-currency = `JPY`.
+    DATA(rows) = VALUE zabapdoc_cl_adoc_sap=>ty_legacy_items( ( vbeln = header-number posnr = `10`
+      fkimg = 2 netwr = 30 waerk = `JPY` vrkme = `ST` vat_category = `S` vat_rate = 10 ) ).
+    DATA(r) = zabapdoc_cl_adoc_sap=>from_vbrp( header = header items = rows units = units ).
+    cl_abap_unit_assert=>assert_equals( act = r-invoice-totals-net_total exp = 30 ).
+    r = zabapdoc_cl_adoc_sap=>from_vbrp( header = header items = rows units = units stored = abap_true ).
+    cl_abap_unit_assert=>assert_equals( act = r-invoice-totals-net_total exp = 3000 ).
   ENDMETHOD.
 ENDCLASS.
