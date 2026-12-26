@@ -74,6 +74,7 @@ CLASS ltcl_contract DEFINITION FINAL FOR TESTING DURATION SHORT RISK LEVEL HARML
     METHODS reads_and_maps FOR TESTING.
     METHODS passes_the_reader_error FOR TESTING.
     METHODS rejects_cancelled_and_foreign FOR TESTING.
+    METHODS rejects_a_foreign_item FOR TESTING.
     METHODS needs_tax_data_per_item FOR TESTING.
     METHODS needs_a_reader FOR TESTING.
 ENDCLASS.
@@ -121,6 +122,14 @@ CLASS ltcl_contract IMPLEMENTATION.
     CLEAR reader->items.
     r = zabapdoc_cl_adoc_sap=>from_billing( header = header reader = reader units = units taxes = taxes ).
     cl_abap_unit_assert=>assert_not_initial( r-error ).
+    cl_abap_unit_assert=>assert_initial( r-invoice ).
+  ENDMETHOD.
+
+  METHOD rejects_a_foreign_item.
+    " an item of another billing document is an error, as in from_vbrp
+    reader->items[ 2 ]-vbeln = `0090000002`.
+    DATA(r) = zabapdoc_cl_adoc_sap=>from_billing( header = header reader = reader units = units taxes = taxes ).
+    cl_abap_unit_assert=>assert_char_cp( act = r-error exp = `*000020*` ).
     cl_abap_unit_assert=>assert_initial( r-invoice ).
   ENDMETHOD.
 

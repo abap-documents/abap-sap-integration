@@ -119,6 +119,12 @@ CLASS zabapdoc_cl_adoc_sap IMPLEMENTATION.
       RETURN.
     ENDIF.
     LOOP AT rows INTO DATA(row).
+      found = row-vbeln.
+      SHIFT found LEFT DELETING LEADING `0`.
+      IF found <> expected.
+        result-error = |Billing item { row-posnr } does not belong to billing document { header-number }|.
+        RETURN.
+      ENDIF.
       READ TABLE taxes INTO DATA(tax) WITH TABLE KEY posnr = row-posnr.
       IF sy-subrc <> 0.
         result-error = |No tax data for billing item { row-posnr }|.
