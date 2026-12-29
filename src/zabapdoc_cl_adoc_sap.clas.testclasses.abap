@@ -188,6 +188,9 @@ CLASS ltcl_contract DEFINITION FINAL FOR TESTING DURATION SHORT RISK LEVEL HARML
     METHODS currency_without_decimals FOR TESTING.
     METHODS currency_with_three_decimals FOR TESTING.
     METHODS stored_rows FOR TESTING.
+    METHODS rejects_pro_forma FOR TESTING.
+    METHODS compares_the_net_value FOR TESTING.
+    METHODS material_without_zeros FOR TESTING.
     METHODS teardown.
 ENDCLASS.
 CLASS ltcl_contract IMPLEMENTATION.
@@ -313,6 +316,34 @@ CLASS ltcl_contract IMPLEMENTATION.
     r = zabapdoc_cl_adoc_sap=>from_billing( header = header reader = reader units = units taxes = taxes ).
     cl_abap_unit_assert=>assert_char_cp( act = r-error exp = `*000020*2 decimals*KWD*` ).
     cl_abap_unit_assert=>assert_initial( r-invoice ).
+  ENDMETHOD.
+
+  METHOD rejects_pro_forma.
+    reader->document-vbtyp = 'U'.
+    DATA(r) = zabapdoc_cl_adoc_sap=>from_billing( header = header reader = reader units = units taxes = taxes ).
+    cl_abap_unit_assert=>assert_char_cp( act = r-error exp = `*pro forma*` ).
+    cl_abap_unit_assert=>assert_initial( r-invoice ).
+  ENDMETHOD.
+
+  METHOD compares_the_net_value.
+    " VBRK-NETWR is the sum of the items
+    reader->document-netwr = 50.
+    DATA(r) = zabapdoc_cl_adoc_sap=>from_billing( header = header reader = reader units = units taxes = taxes ).
+    cl_abap_unit_assert=>assert_initial( r-error ).
+    " 30 less a return item of 20
+    reader->document-netwr = 10.
+    r = zabapdoc_cl_adoc_sap=>from_billing( header = header reader = reader units = units taxes = taxes ).
+    cl_abap_unit_assert=>assert_char_cp( act = r-error exp = `*do not add up*` ).
+    cl_abap_unit_assert=>assert_initial( r-invoice ).
+  ENDMETHOD.
+
+  METHOD material_without_zeros.
+    " the table has a numeric material number with leading zeros, one with letters as it is
+    reader->items[ 1 ]-matnr = `000000000000001234`.
+    reader->items[ 2 ]-matnr = `00A7`.
+    DATA(r) = zabapdoc_cl_adoc_sap=>from_billing( header = header reader = reader units = units taxes = taxes ).
+    cl_abap_unit_assert=>assert_equals( act = r-invoice-t_line[ 1 ]-seller_item_id exp = `1234` ).
+    cl_abap_unit_assert=>assert_equals( act = r-invoice-t_line[ 2 ]-seller_item_id exp = `00A7` ).
   ENDMETHOD.
 
   METHOD stored_rows.
