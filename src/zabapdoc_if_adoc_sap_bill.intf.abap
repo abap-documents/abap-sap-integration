@@ -65,7 +65,7 @@ INTERFACE zabapdoc_if_adoc_sap_bill
         erdat TYPE d,
       END OF ty_s_vbrp.
     "! Items of billing documents
-    TYPES ty_t_vbrp TYPE STANDARD TABLE OF ty_s_vbrp WITH EMPTY KEY.
+    TYPES ty_t_vbrp TYPE STANDARD TABLE OF ty_s_vbrp WITH DEFAULT KEY.
 
     "! Reads header and items of a billing document (BAPI_BILLINGDOC_GETDETAIL, the items
     "! from VBRP)

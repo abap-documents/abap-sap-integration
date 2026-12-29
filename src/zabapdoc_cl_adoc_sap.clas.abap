@@ -13,7 +13,7 @@ CLASS zabapdoc_cl_adoc_sap DEFINITION PUBLIC FINAL CREATE PUBLIC.
              vat_rate     TYPE p LENGTH 6 DECIMALS 2,
              price_base   TYPE zabapdoc_cl_adoc_einv=>ty_quantity,
            END OF ty_position,
-           ty_positions TYPE STANDARD TABLE OF ty_position WITH EMPTY KEY,
+           ty_positions TYPE STANDARD TABLE OF ty_position WITH DEFAULT KEY,
            BEGIN OF ty_result,
              error   TYPE string,
              invoice TYPE zabapdoc_cl_adoc_einv=>ty_s_invoice,
@@ -30,7 +30,7 @@ CLASS zabapdoc_cl_adoc_sap DEFINITION PUBLIC FINAL CREATE PUBLIC.
              vat_category            TYPE string,
              vat_rate                TYPE p LENGTH 6 DECIMALS 2,
            END OF ty_api_item,
-           ty_api_items TYPE STANDARD TABLE OF ty_api_item WITH EMPTY KEY,
+           ty_api_items TYPE STANDARD TABLE OF ty_api_item WITH DEFAULT KEY,
            BEGIN OF ty_legacy,
              vbeln        TYPE string,
              posnr        TYPE string,
@@ -43,7 +43,7 @@ CLASS zabapdoc_cl_adoc_sap DEFINITION PUBLIC FINAL CREATE PUBLIC.
              vat_category TYPE string,
              vat_rate     TYPE p LENGTH 6 DECIMALS 2,
            END OF ty_legacy,
-           ty_legacy_items TYPE STANDARD TABLE OF ty_legacy WITH EMPTY KEY,
+           ty_legacy_items TYPE STANDARD TABLE OF ty_legacy WITH DEFAULT KEY,
            BEGIN OF ty_unit,
              source TYPE string,
              code   TYPE string,
@@ -124,36 +124,65 @@ CLASS zabapdoc_cl_adoc_sap IMPLEMENTATION.
       result-error = `Order reference, currency and items are required`.
       RETURN.
     ENDIF.
-    DATA(invoice) = header.
+    DATA invoice LIKE header.
+    invoice = header.
     CLEAR invoice-t_line.
-    LOOP AT positions INTO DATA(row).
+    DATA row LIKE LINE OF positions.
+    LOOP AT positions INTO row.
+      DATA temp87 LIKE sy-subrc.
+      DATA temp88 LIKE sy-tabix.
+      IF NOT ( row-document <> header-order_ref ) AND NOT ( row-currency <> header-currency ) AND NOT ( row-position IS INITIAL ) AND NOT ( row-quantity <= 0 ) AND NOT ( row-iso_unit IS INITIAL ) AND NOT ( row-net_price < 0 ) AND NOT ( row-vat_category IS INITIAL ) AND NOT ( row-price_base < 0 ).
+        temp88 = sy-tabix.
+        READ TABLE invoice-t_line WITH KEY id = row-position TRANSPORTING NO FIELDS.
+        temp87 = sy-subrc.
+        sy-tabix = temp88.
+      ENDIF.
       IF row-document <> header-order_ref OR row-currency <> header-currency OR row-position IS INITIAL
           OR row-quantity <= 0 OR row-iso_unit IS INITIAL OR row-net_price < 0 OR row-vat_category IS INITIAL
           OR row-price_base < 0
-          OR line_exists( invoice-t_line[ id = row-position ] ).
+          OR temp87 = 0.
         result-error = |Invalid or duplicate position at row { sy-tabix }|.
         RETURN.
       ENDIF.
-      INSERT VALUE #( id = row-position seller_item_id = row-material name = row-description
-        quantity = row-quantity unit = row-iso_unit net_price = row-net_price
-        vat_category = row-vat_category vat_rate = row-vat_rate
-        price_base_quantity = row-price_base
-        price_base_unit = COND #( WHEN row-price_base IS NOT INITIAL THEN row-iso_unit ) ) INTO TABLE invoice-t_line.
+      DATA temp89 TYPE zabapdoc_cl_adoc_einv=>ty_s_line.
+      CLEAR temp89.
+      temp89-id = row-position.
+      temp89-seller_item_id = row-material.
+      temp89-name = row-description.
+      temp89-quantity = row-quantity.
+      temp89-unit = row-iso_unit.
+      temp89-net_price = row-net_price.
+      temp89-vat_category = row-vat_category.
+      temp89-vat_rate = row-vat_rate.
+      temp89-price_base_quantity = row-price_base.
+      DATA temp3 TYPE zabapdoc_cl_adoc_einv=>ty_s_line-price_base_unit.
+      IF row-price_base IS NOT INITIAL.
+        temp3 = row-iso_unit.
+      ELSE.
+        CLEAR temp3.
+      ENDIF.
+      temp89-price_base_unit = temp3.
+      INSERT temp89 INTO TABLE invoice-t_line.
     ENDLOOP.
     result-invoice = zabapdoc_cl_adoc_einv=>calculate( invoice ).
   ENDMETHOD.
 
   METHOD from_vbrp.
     TYPES ty_exact TYPE p LENGTH 16 DECIMALS 7.
-    DATA(rows) = items.
+    DATA rows LIKE items.
+    rows = items.
     IF stored = abap_true.
-      LOOP AT rows ASSIGNING FIELD-SYMBOL(<row>).
+      FIELD-SYMBOLS <row> LIKE LINE OF rows.
+      LOOP AT rows ASSIGNING <row>.
         " a numeric material number stands there with leading zeros, which no document shows
         IF <row>-matnr CO `0123456789 `.
           SHIFT <row>-matnr LEFT DELETING LEADING `0`.
         ENDIF.
         " the table has two decimals for every currency: 1000 JPY stand there as 10.00
-        DATA(exact) = CONV ty_exact( <row>-netwr * 100 ).
+        DATA temp90 TYPE ty_exact.
+        temp90 = <row>-netwr * 100.
+        DATA exact LIKE temp90.
+        exact = temp90.
         DO decimals_of( <row>-waerk ) TIMES.
           exact = exact / 10.
         ENDDO.
@@ -164,11 +193,25 @@ CLASS zabapdoc_cl_adoc_sap IMPLEMENTATION.
         ENDIF.
       ENDLOOP.
     ENDIF.
-    DATA(api) = VALUE ty_api_items( FOR item IN rows (
-      billingdocument = item-vbeln billingdocumentitem = item-posnr material = item-matnr
-      billingdocumentitemtext = item-arktx billingquantity = item-fkimg billingquantityunit = item-vrkme
-      netamount = item-netwr transactioncurrency = item-waerk
-      vat_category = item-vat_category vat_rate = item-vat_rate ) ).
+    DATA temp91 TYPE ty_api_items.
+    CLEAR temp91.
+    DATA item LIKE LINE OF rows.
+    LOOP AT rows INTO item.
+      DATA temp92 LIKE LINE OF temp91.
+      temp92-billingdocument = item-vbeln.
+      temp92-billingdocumentitem = item-posnr.
+      temp92-material = item-matnr.
+      temp92-billingdocumentitemtext = item-arktx.
+      temp92-billingquantity = item-fkimg.
+      temp92-billingquantityunit = item-vrkme.
+      temp92-netamount = item-netwr.
+      temp92-transactioncurrency = item-waerk.
+      temp92-vat_category = item-vat_category.
+      temp92-vat_rate = item-vat_rate.
+      INSERT temp92 INTO TABLE temp91.
+    ENDLOOP.
+    DATA api LIKE temp91.
+    api = temp91.
     result = from_api( header = header items = api units = units ).
   ENDMETHOD.
 
@@ -178,24 +221,33 @@ CLASS zabapdoc_cl_adoc_sap IMPLEMENTATION.
       result-error = `Supply a billing reader and a billing number`.
       RETURN.
     ENDIF.
+    DATA document TYPE zabapdoc_if_adoc_sap_bill=>ty_s_vbrk.
+    DATA rows TYPE zabapdoc_if_adoc_sap_bill=>ty_t_vbrp.
+    DATA failed TYPE abap_bool.
+    DATA messages TYPE bapirettab.
     reader->read(
       EXPORTING
         iv_vbeln    = header-number
       IMPORTING
-        es_vbrk     = DATA(document)
-        et_vbrp     = DATA(rows)
-        ev_is_error = DATA(failed)
-        et_bapiret  = DATA(messages) ).
+        es_vbrk     = document
+        et_vbrp     = rows
+        ev_is_error = failed
+        et_bapiret  = messages ).
     IF failed = abap_true.
       result-error = |Billing document { header-number } could not be read|.
-      LOOP AT messages INTO DATA(message) WHERE type = 'E' OR type = 'A' OR type = 'X'.
+      DATA message LIKE LINE OF messages.
+      LOOP AT messages INTO message WHERE type = 'E' OR type = 'A' OR type = 'X'.
         result-error = |{ result-error }: { message-message }|.
         EXIT.
       ENDLOOP.
       RETURN.
     ENDIF.
-    DATA(expected) = header-number.
-    DATA(found) = CONV string( document-vbeln ).
+    DATA expected LIKE header-number.
+    expected = header-number.
+    DATA temp93 TYPE string.
+    temp93 = document-vbeln.
+    DATA found LIKE temp93.
+    found = temp93.
     SHIFT expected LEFT DELETING LEADING `0`.
     SHIFT found LEFT DELETING LEADING `0`.
     IF found <> expected OR rows IS INITIAL OR document-fksto IS NOT INITIAL.
@@ -218,26 +270,47 @@ CLASS zabapdoc_cl_adoc_sap IMPLEMENTATION.
         && |it needs a credit note type, not { header-type_code }|.
       RETURN.
     ENDIF.
-    LOOP AT rows INTO DATA(row).
+    DATA row LIKE LINE OF rows.
+    LOOP AT rows INTO row.
       found = row-vbeln.
       SHIFT found LEFT DELETING LEADING `0`.
       IF found <> expected.
         result-error = |Billing item { row-posnr } does not belong to billing document { header-number }|.
         RETURN.
       ENDIF.
-      READ TABLE taxes INTO DATA(tax) WITH TABLE KEY posnr = row-posnr.
+      DATA tax TYPE zabapdoc_cl_adoc_sap=>ty_tax.
+      READ TABLE taxes INTO tax WITH TABLE KEY posnr = row-posnr.
       IF sy-subrc <> 0.
         result-error = |No tax data for billing item { row-posnr }|.
         RETURN.
       ENDIF.
-      INSERT VALUE #( vbeln = header-number posnr = row-posnr matnr = row-matnr arktx = row-arktx
-        fkimg = row-fkimg vrkme = row-vrkme netwr = row-netwr waerk = document-waerk
-        vat_category = tax-vat_category vat_rate = tax-vat_rate ) INTO TABLE items.
+      DATA temp94 TYPE zabapdoc_cl_adoc_sap=>ty_legacy.
+      CLEAR temp94.
+      temp94-vbeln = header-number.
+      temp94-posnr = row-posnr.
+      temp94-matnr = row-matnr.
+      temp94-arktx = row-arktx.
+      temp94-fkimg = row-fkimg.
+      temp94-vrkme = row-vrkme.
+      temp94-netwr = row-netwr.
+      temp94-waerk = document-waerk.
+      temp94-vat_category = tax-vat_category.
+      temp94-vat_rate = tax-vat_rate.
+      INSERT temp94 INTO TABLE items.
     ENDLOOP.
     " an item with the opposite sign or one that was not read: the invoice would differ from the posted document
-    DATA(total) = REDUCE zabapdoc_cl_adoc_einv=>ty_amount( INIT sum = CONV zabapdoc_cl_adoc_einv=>ty_amount( 0 )
-                                                           FOR line IN items
-                                                           NEXT sum = sum + line-netwr ).
+    DATA temp95 TYPE zabapdoc_cl_adoc_einv=>ty_amount.
+    DATA temp4 TYPE zabapdoc_cl_adoc_einv=>ty_amount.
+    temp4 = 0.
+    DATA sum LIKE temp4.
+    sum = temp4.
+    DATA line LIKE LINE OF items.
+    LOOP AT items INTO line.
+      sum = sum + line-netwr.
+    ENDLOOP.
+    temp95 = sum.
+    DATA total LIKE temp95.
+    total = temp95.
     IF document-netwr IS NOT INITIAL AND document-netwr <> total.
       result-error = |The items of billing document { header-number } do not add up to its net value|.
       RETURN.
@@ -251,22 +324,42 @@ CLASS zabapdoc_cl_adoc_sap IMPLEMENTATION.
       result-error = `Supply a billing number and a header without additional adjustments`.
       RETURN.
     ENDIF.
-    LOOP AT items INTO DATA(item).
+    DATA item LIKE LINE OF items.
+    LOOP AT items INTO item.
+      DATA temp96 LIKE sy-subrc.
+      DATA temp97 LIKE sy-tabix.
+      IF NOT ( item-billingdocument <> header-number ) AND NOT ( item-billingquantity <= 0 ) AND NOT ( item-netamount < 0 ).
+        temp97 = sy-tabix.
+        READ TABLE units WITH KEY source = item-billingquantityunit TRANSPORTING NO FIELDS.
+        temp96 = sy-subrc.
+        sy-tabix = temp97.
+      ENDIF.
       IF item-billingdocument <> header-number OR item-billingquantity <= 0 OR item-netamount < 0
-          OR NOT line_exists( units[ source = item-billingquantityunit ] ).
+          OR NOT temp96 = 0.
         result-error = |Invalid billing item or unit at row { sy-tabix }|.
         RETURN.
       ENDIF.
-      DATA(row) = VALUE ty_position(
-        document     = header-order_ref
-        position     = item-billingdocumentitem
-        material     = item-material
-        description  = item-billingdocumentitemtext
-        quantity     = item-billingquantity
-        iso_unit     = units[ source = item-billingquantityunit ]-code
-        currency     = item-transactioncurrency
-        vat_category = item-vat_category
-        vat_rate     = item-vat_rate ).
+      DATA temp98 TYPE ty_position.
+      CLEAR temp98.
+      temp98-document = header-order_ref.
+      temp98-position = item-billingdocumentitem.
+      temp98-material = item-material.
+      temp98-description = item-billingdocumentitemtext.
+      temp98-quantity = item-billingquantity.
+      FIELD-SYMBOLS <temp5> LIKE LINE OF units.
+      DATA temp6 LIKE sy-tabix.
+      temp6 = sy-tabix.
+      READ TABLE units WITH KEY source = item-billingquantityunit ASSIGNING <temp5>.
+      sy-tabix = temp6.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      temp98-iso_unit = <temp5>-code.
+      temp98-currency = item-transactioncurrency.
+      temp98-vat_category = item-vat_category.
+      temp98-vat_rate = item-vat_rate.
+      DATA row LIKE temp98.
+      row = temp98.
       set_price( EXPORTING amount = item-netamount CHANGING position = row ).
       INSERT row INTO TABLE rows.
     ENDLOOP.
@@ -275,7 +368,15 @@ CLASS zabapdoc_cl_adoc_sap IMPLEMENTATION.
       RETURN.
     ENDIF.
     LOOP AT items INTO item.
-      IF result-invoice-t_line[ id = item-billingdocumentitem ]-net_amount <> item-netamount.
+      FIELD-SYMBOLS <temp99> LIKE LINE OF result-invoice-t_line.
+      DATA temp100 LIKE sy-tabix.
+      temp100 = sy-tabix.
+      READ TABLE result-invoice-t_line WITH KEY id = item-billingdocumentitem ASSIGNING <temp99>.
+      sy-tabix = temp100.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      IF <temp99>-net_amount <> item-netamount.
         CLEAR result-invoice.
         result-error = |Price precision loss at item { item-billingdocumentitem }|.
         RETURN.
@@ -285,7 +386,10 @@ CLASS zabapdoc_cl_adoc_sap IMPLEMENTATION.
 
   METHOD set_price.
     position-net_price = amount / position-quantity.
-    DATA(net) = CONV zabapdoc_cl_adoc_einv=>ty_amount( position-net_price * position-quantity ).
+    DATA temp101 TYPE zabapdoc_cl_adoc_einv=>ty_amount.
+    temp101 = position-net_price * position-quantity.
+    DATA net LIKE temp101.
+    net = temp101.
     IF net = amount.
       RETURN.
     ENDIF.
@@ -304,12 +408,15 @@ CLASS zabapdoc_cl_adoc_sap IMPLEMENTATION.
 
   METHOD decimals_of.
     CONSTANTS probe TYPE p LENGTH 5 DECIMALS 2 VALUE '1.00'.
-    READ TABLE gt_currency INTO DATA(entry) WITH TABLE KEY currency = currency.
+    DATA entry TYPE zabapdoc_cl_adoc_sap=>ty_currency.
+    READ TABLE gt_currency INTO entry WITH TABLE KEY currency = currency.
     IF sy-subrc <> 0.
       " the option CURRENCY writes a number with the decimals of the currency
-      DATA(text) = |{ probe CURRENCY = currency NUMBER = RAW }|.
+      DATA text TYPE string.
+      text = |{ probe CURRENCY = currency NUMBER = RAW }|.
       entry-currency = currency.
-      DATA(point) = find( val = text sub = `.` ).
+      DATA point TYPE i.
+      point = find( val = text sub = `.` ).
       IF point >= 0.
         entry-decimals = strlen( text ) - point - 1.
       ENDIF.
