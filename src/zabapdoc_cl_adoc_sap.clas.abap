@@ -66,7 +66,8 @@ CLASS zabapdoc_cl_adoc_sap DEFINITION PUBLIC FINAL CREATE PUBLIC.
         VALUE(result) TYPE ty_result.
 
     "! Map rows with the fields of VBRP. The checks are those of from_api.
-    "! @parameter stored | abap_true: netwr is what the table holds, with the decimal point shifted for JPY or KWD
+    "! @parameter stored | abap_true: the rows are those of the table - netwr has the decimal point shifted for
+    "! JPY or KWD, and a numeric matnr has leading zeros
     CLASS-METHODS from_vbrp
       IMPORTING
         header        TYPE zabapdoc_cl_adoc_einv=>ty_s_invoice
@@ -147,6 +148,10 @@ CLASS zabapdoc_cl_adoc_sap IMPLEMENTATION.
     DATA(rows) = items.
     IF stored = abap_true.
       LOOP AT rows ASSIGNING FIELD-SYMBOL(<row>).
+        " a numeric material number stands there with leading zeros, which no document shows
+        IF <row>-matnr CO `0123456789 `.
+          SHIFT <row>-matnr LEFT DELETING LEADING `0`.
+        ENDIF.
         " the table has two decimals for every currency: 1000 JPY stand there as 10.00
         DATA(exact) = CONV ty_exact( <row>-netwr * 100 ).
         DO decimals_of( <row>-waerk ) TIMES.
@@ -203,6 +208,11 @@ CLASS zabapdoc_cl_adoc_sap IMPLEMENTATION.
       result-error = |Billing document { header-number } is the cancellation of another one|.
       RETURN.
     ENDIF.
+    " a pro forma invoice asks for no payment and is not posted
+    IF document-vbtyp = 'U'.
+      result-error = |Billing document { header-number } is a pro forma invoice|.
+      RETURN.
+    ENDIF.
     IF ( document-vbtyp = 'O' OR document-vbtyp = '6' ) AND header-type_code <> `381` AND header-type_code <> `261`.
       result-error = |Billing document { header-number } is a credit memo: |
         && |it needs a credit note type, not { header-type_code }|.
@@ -224,6 +234,14 @@ CLASS zabapdoc_cl_adoc_sap IMPLEMENTATION.
         fkimg = row-fkimg vrkme = row-vrkme netwr = row-netwr waerk = document-waerk
         vat_category = tax-vat_category vat_rate = tax-vat_rate ) INTO TABLE items.
     ENDLOOP.
+    " an item with the opposite sign or one that was not read: the invoice would differ from the posted document
+    DATA(total) = REDUCE zabapdoc_cl_adoc_einv=>ty_amount( INIT sum = CONV zabapdoc_cl_adoc_einv=>ty_amount( 0 )
+                                                           FOR line IN items
+                                                           NEXT sum = sum + line-netwr ).
+    IF document-netwr IS NOT INITIAL AND document-netwr <> total.
+      result-error = |The items of billing document { header-number } do not add up to its net value|.
+      RETURN.
+    ENDIF.
     result = from_vbrp( header = header items = items units = units stored = abap_true ).
   ENDMETHOD.
 
